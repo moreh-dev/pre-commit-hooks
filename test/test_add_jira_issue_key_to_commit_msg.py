@@ -73,7 +73,7 @@ def git_repo(tmp_path):
 def test_jira_hook(git_repo, branch, original_msg, expected_msg):
     # Checkout branch
     subprocess.run(
-        ["git", "checkout", "-b", branch],
+        ["git", "checkout", "-B", branch],
         cwd=git_repo,
         check=True,
         stdout=subprocess.DEVNULL,
