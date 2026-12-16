@@ -215,3 +215,85 @@ def test_jira_hook_replaces_no_issue_without_project_keys(git_repo, original_msg
 
     final_msg = msg_file.read_text().strip()
     assert final_msg == "NO-ISSUE: feat: foo", f"Stderr: {result.stderr}"
+
+
+def run_hook(cwd, *args):
+    return subprocess.run(
+        [str(HOOK_SCRIPT), *map(str, args)],
+        cwd=cwd,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize(
+    "options_before,options_after",
+    [
+        # pre-commit and prek pass args before the message file
+        (["--key", "MAF", "--enable-no-issue"], []),
+        (["--enable-no-issue", "--key", "MAF"], []),
+        (["--key=MAF", "-n"], []),
+        (["-kMAF", "-n"], []),
+        # git passes the commit source and SHA after the message file
+        (["-k", "MAF"], ["message", "abc123"]),
+        (["-k", "MAF", "--"], []),
+    ],
+)
+def test_jira_hook_argument_order(git_repo, options_before, options_after):
+    subprocess.run(
+        ["git", "checkout", "-b", "MAF-1234-feature"],
+        cwd=git_repo,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    msg_file = git_repo / "COMMIT_EDITMSG"
+    msg_file.write_text("feat: foo")
+
+    result = run_hook(git_repo, *options_before, msg_file, *options_after)
+
+    assert result.returncode == 0, f"Stderr: {result.stderr}"
+    assert msg_file.read_text().strip() == "MAF-1234: feat: foo"
+
+
+def test_jira_hook_preserves_backslashes(git_repo):
+    msg_file = git_repo / "COMMIT_EDITMSG"
+    original_msg = "feat: foo \\c\n\npath C:\\new\\temp, regex \\d+\\n\\t"
+    msg_file.write_text(original_msg)
+
+    result = run_hook(git_repo, "--enable-no-issue", msg_file)
+
+    assert result.returncode == 0, f"Stderr: {result.stderr}"
+    assert msg_file.read_text() == f"NO-ISSUE: {original_msg}\n"
+
+
+def test_jira_hook_accepts_message_file_path_with_spaces(git_repo):
+    msg_dir = git_repo / "dir with spaces"
+    msg_dir.mkdir()
+    msg_file = msg_dir / "COMMIT_EDITMSG"
+    msg_file.write_text("feat: foo")
+
+    result = run_hook(git_repo, "--key", "MAF", "--enable-no-issue", msg_file)
+
+    assert result.returncode == 0, f"Stderr: {result.stderr}"
+    assert msg_file.read_text().strip() == "NO-ISSUE: feat: foo"
+
+
+@pytest.mark.parametrize(
+    "args,error",
+    [
+        (["--unknown", "COMMIT_EDITMSG"], "unrecognized option '--unknown'"),
+        (["COMMIT_EDITMSG", "--key"], "option '--key' requires an argument"),
+        (["--enable-no-issue"], "missing commit message file"),
+    ],
+)
+def test_jira_hook_rejects_invalid_arguments(git_repo, args, error):
+    (git_repo / "COMMIT_EDITMSG").write_text("feat: foo")
+
+    result = run_hook(git_repo, *args)
+
+    assert result.returncode != 0
+    assert error in result.stderr
+    assert (git_repo / "COMMIT_EDITMSG").read_text() == "feat: foo"
