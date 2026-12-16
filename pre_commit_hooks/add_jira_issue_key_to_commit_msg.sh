@@ -2,48 +2,62 @@
 
 set -e
 
-if ! getopt -T >/dev/null; then
-    options=$(getopt \
-        -o k:n \
-        -l key:,enable-no-issue \
-        -n "$(basename "$0")" \
-        -- "$@")
-else
-    eval set -- "$(echo "$@" | sed 's/--key/-k/g')"
-    eval set -- "$(echo "$@" | sed 's/--enable-no-issue/-n/g')"
-    options=$(getopt k:n "$@")
-fi
+fail() {
+    printf '%s: %s\n' "$(basename "$0")" "$1" >&2
+    exit 1
+}
 
-eval set -- "$options"
+add_project_key() {
+    PROJECT_KEYS="${PROJECT_KEYS:+$PROJECT_KEYS }$1"
+}
 
-while true; do
+# Parse arguments without getopt: BSD getopt (macOS) stops at the first
+# non-option argument and splits arguments that contain spaces.
+while [ $# -gt 0 ]; do
     case "$1" in
     -k | --key)
-        if [ -z "$PROJECT_KEYS" ]; then
-            PROJECT_KEYS="$2"
-        else
-            PROJECT_KEYS="$PROJECT_KEYS $2"
-        fi
+        [ $# -ge 2 ] || fail "option '$1' requires an argument"
+        add_project_key "$2"
         shift 2
+        ;;
+    --key=*)
+        add_project_key "${1#--key=}"
+        shift
+        ;;
+    -k*)
+        add_project_key "${1#-k}"
+        shift
         ;;
     -n | --enable-no-issue)
         ENABLE_NO_ISSUE=true
         shift
         ;;
     --)
-        COMMIT_MSG_FILE=$2
-        shift 2
+        shift
+        if [ -z "$COMMIT_MSG_FILE" ] && [ $# -gt 0 ]; then
+            COMMIT_MSG_FILE=$1
+        fi
         break
         ;;
+    -?*)
+        fail "unrecognized option '$1'"
+        ;;
     *)
+        # prepare-commit-msg receives the message file first; ignore the
+        # commit source and SHA that git may pass after it.
+        if [ -z "$COMMIT_MSG_FILE" ]; then
+            COMMIT_MSG_FILE=$1
+        fi
         shift
         ;;
     esac
 done
 
+[ -n "$COMMIT_MSG_FILE" ] || fail "missing commit message file"
+
 get_branch_name() {
     if BRANCH_NAME=$(git symbolic-ref --quiet --short HEAD 2>/dev/null); then
-        echo "$BRANCH_NAME"
+        printf '%s\n' "$BRANCH_NAME"
         return
     fi
 
@@ -56,14 +70,14 @@ get_branch_name() {
         fi
     done
 
-    echo "unknown"
+    printf '%s\n' unknown
 }
 
 BRANCH_NAME=$(get_branch_name)
 COMMIT_MSG=$(cat "$COMMIT_MSG_FILE")
 
 for PROJECT_KEY in $PROJECT_KEYS; do
-    ISSUE_KEY=$(echo "$BRANCH_NAME" | grep -oiE "^$PROJECT_KEY-[0-9]+" | tr '[:lower:]' '[:upper:]')
+    ISSUE_KEY=$(printf '%s\n' "$BRANCH_NAME" | grep -oiE "^$PROJECT_KEY-[0-9]+" | tr '[:lower:]' '[:upper:]')
 
     if [ -n "$ISSUE_KEY" ]; then
         break
@@ -84,9 +98,9 @@ if [ -z "$ISSUE_KEY" ]; then
 fi
 
 # Remove existing key (case-insensitive) from the first line of the message to prevent duplication
-CLEAN_MSG=$(echo "$COMMIT_MSG" | awk -v re="^($KEYS_REGEX): " '
+CLEAN_MSG=$(printf '%s\n' "$COMMIT_MSG" | awk -v re="^($KEYS_REGEX): " '
     NR == 1 && match(toupper($0), toupper(re)) { $0 = substr($0, RSTART + RLENGTH) }
     { print }
 ')
 
-echo "$ISSUE_KEY: $CLEAN_MSG" >"$COMMIT_MSG_FILE"
+printf '%s: %s\n' "$ISSUE_KEY" "$CLEAN_MSG" >"$COMMIT_MSG_FILE"
