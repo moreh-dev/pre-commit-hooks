@@ -39,5 +39,6 @@ repos:
   - `-k|--key <jiraProjectKey>`
     - Specifies the JIRA project key. Can be specified multiple times.
     - If the branch name starts with the corresponding `<jiraIssueKey>`, adds `<jiraIssueKey>: ` to the beginning of the commit message.
+    - The match is case-insensitive (e.g., `maf-123-foo`), and the key is always added in uppercase (e.g., `MAF-123: `).
   - `-n|--enable-no-issue`
     - If no recognizable `<jiraIssueKey>` is found, adds `NO-ISSUE: ` to the beginning of the commit message.
