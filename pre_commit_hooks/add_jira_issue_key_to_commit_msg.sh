@@ -63,15 +63,17 @@ BRANCH_NAME=$(get_branch_name)
 COMMIT_MSG=$(cat "$COMMIT_MSG_FILE")
 
 for PROJECT_KEY in $PROJECT_KEYS; do
-    ISSUE_KEY=$(echo "$BRANCH_NAME" | grep -oE "^$PROJECT_KEY-[0-9]+" || echo "")
+    ISSUE_KEY=$(echo "$BRANCH_NAME" | grep -oiE "^$PROJECT_KEY-[0-9]+" | tr '[:lower:]' '[:upper:]')
 
     if [ -n "$ISSUE_KEY" ]; then
         break
     fi
 done
 
-# Prepare regex for expected keys (Project Keys + NO-ISSUE)
-PROJECT_KEYS_REGEX=$(echo "$PROJECT_KEYS" | sed 's/ /|/g')
+KEYS_REGEX="NO-ISSUE"
+for PROJECT_KEY in $PROJECT_KEYS; do
+    KEYS_REGEX="$KEYS_REGEX|$PROJECT_KEY-[0-9]+"
+done
 
 if [ -z "$ISSUE_KEY" ]; then
     if [ "$ENABLE_NO_ISSUE" = true ]; then
@@ -81,8 +83,10 @@ if [ -z "$ISSUE_KEY" ]; then
     fi
 fi
 
-# Remove existing key from the first line of the message to prevent duplication
-# We apply the substitution only to the first line (1s)
-CLEAN_MSG=$(echo "$COMMIT_MSG" | sed -E "1s/^(NO-ISSUE|($PROJECT_KEYS_REGEX)-[0-9]+): //")
+# Remove existing key (case-insensitive) from the first line of the message to prevent duplication
+CLEAN_MSG=$(echo "$COMMIT_MSG" | awk -v re="^($KEYS_REGEX): " '
+    NR == 1 && match(toupper($0), toupper(re)) { $0 = substr($0, RSTART + RLENGTH) }
+    { print }
+')
 
 echo "$ISSUE_KEY: $CLEAN_MSG" >"$COMMIT_MSG_FILE"

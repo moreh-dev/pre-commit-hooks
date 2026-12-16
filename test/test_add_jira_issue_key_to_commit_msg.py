@@ -68,12 +68,22 @@ def git_repo(tmp_path):
         ("master", "JIRA-123: feat: manual", "NO-ISSUE: feat: manual"),
         ("JIRA-123-feature", "PROJ-456: feat: foo", "JIRA-123: feat: foo"),
         ("JIRA-123-feature", "NO-ISSUE: feat: foo", "JIRA-123: feat: foo"),
+        # lowercase branch
+        ("jira-123-feature", "feat: foo", "JIRA-123: feat: foo"),
+        ("Jira-123-feature", "feat: foo", "JIRA-123: feat: foo"),
+        ("feature/jira-123", "feat: foo", "NO-ISSUE: feat: foo"),
+        # lowercase key in message
+        ("jira-123-feature", "jira-123: feat: foo", "JIRA-123: feat: foo"),
+        ("JIRA-123-feature", "proj-456: feat: foo", "JIRA-123: feat: foo"),
+        ("master", "no-issue: feat: foo", "NO-ISSUE: feat: foo"),
+        # only first line
+        ("JIRA-123-feature", "feat: foo\n\njira-1: body", "JIRA-123: feat: foo\n\njira-1: body"),
     ],
 )
 def test_jira_hook(git_repo, branch, original_msg, expected_msg):
     # Checkout branch
     subprocess.run(
-        ["git", "checkout", "-b", branch],
+        ["git", "checkout", "-B", branch],
         cwd=git_repo,
         check=True,
         stdout=subprocess.DEVNULL,
@@ -154,3 +164,54 @@ def test_jira_hook_uses_rebase_branch_name_when_head_is_detached(git_repo):
 
     final_msg = msg_file.read_text().strip()
     assert final_msg == "MAF-1234: feat: keep me", f"Stderr: {result.stderr}"
+
+
+def test_jira_hook_accepts_lowercase_project_key_option(git_repo):
+    subprocess.run(
+        ["git", "checkout", "-b", "maf-1234-feature"],
+        cwd=git_repo,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+    msg_file = git_repo / "COMMIT_EDITMSG"
+    msg_file.write_text("MAF-1: feat: foo")
+
+    args = [str(HOOK_SCRIPT), str(msg_file), "-k", "maf"]
+    result = subprocess.run(
+        args,
+        cwd=git_repo,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+    )
+
+    if result.returncode != 0:
+        pytest.fail(f"Hook failed with {result.returncode}\nStderr: {result.stderr}")
+
+    final_msg = msg_file.read_text().strip()
+    assert final_msg == "MAF-1234: feat: foo", f"Stderr: {result.stderr}"
+
+
+@pytest.mark.parametrize("original_msg", ["NO-ISSUE: feat: foo", "no-issue: feat: foo"])
+def test_jira_hook_replaces_no_issue_without_project_keys(git_repo, original_msg):
+    msg_file = git_repo / "COMMIT_EDITMSG"
+    msg_file.write_text(original_msg)
+
+    args = [str(HOOK_SCRIPT), str(msg_file), "--enable-no-issue"]
+    result = subprocess.run(
+        args,
+        cwd=git_repo,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+    )
+
+    if result.returncode != 0:
+        pytest.fail(f"Hook failed with {result.returncode}\nStderr: {result.stderr}")
+
+    final_msg = msg_file.read_text().strip()
+    assert final_msg == "NO-ISSUE: feat: foo", f"Stderr: {result.stderr}"
