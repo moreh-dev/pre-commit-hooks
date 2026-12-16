@@ -193,3 +193,25 @@ def test_jira_hook_accepts_lowercase_project_key_option(git_repo):
 
     final_msg = msg_file.read_text().strip()
     assert final_msg == "MAF-1234: feat: foo", f"Stderr: {result.stderr}"
+
+
+@pytest.mark.parametrize("original_msg", ["NO-ISSUE: feat: foo", "no-issue: feat: foo"])
+def test_jira_hook_replaces_no_issue_without_project_keys(git_repo, original_msg):
+    msg_file = git_repo / "COMMIT_EDITMSG"
+    msg_file.write_text(original_msg)
+
+    args = [str(HOOK_SCRIPT), str(msg_file), "--enable-no-issue"]
+    result = subprocess.run(
+        args,
+        cwd=git_repo,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+    )
+
+    if result.returncode != 0:
+        pytest.fail(f"Hook failed with {result.returncode}\nStderr: {result.stderr}")
+
+    final_msg = msg_file.read_text().strip()
+    assert final_msg == "NO-ISSUE: feat: foo", f"Stderr: {result.stderr}"
